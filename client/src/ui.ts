@@ -35,7 +35,15 @@ export class UI {
   private pauseBtn: HTMLElement;
 
   private clearPanel(): void { this.root.querySelectorAll('.panel').forEach((p) => p.remove()); }
-  private panel(): HTMLElement { this.clearPanel(); const p = el('div', 'panel'); this.root.append(p); return p; }
+  private panel(): HTMLElement {
+    this.clearPanel();
+    const p = el('div', 'panel');
+    // swallow the tap that opened this screen: phones replay it onto whatever button now sits under the finger
+    p.style.pointerEvents = 'none';
+    setTimeout(() => { p.style.pointerEvents = ''; }, 350);
+    this.root.append(p);
+    return p;
+  }
 
   /** Guest login: pick a name (and a hat you own). Nothing leaves the phone. */
   showLogin(save: SaveData, onDone: () => void): void {
@@ -151,15 +159,15 @@ export class UI {
     this.toastT = window.setTimeout(() => { this.toast.textContent = ''; }, 900);
   }
 
-  showPause(muted: boolean, onResume: () => void, onMute: () => boolean, onQuit: () => void): void {
+  showPause(muted: boolean, onResume: () => void, onMute: () => boolean, onQuit: () => void, online = false): void {
     const p = this.panel();
     const resume = el('button', '', 'RESUME');
     resume.onclick = onResume;
     const mute = el('button', 'alt', muted ? 'Sound: OFF' : 'Sound: ON');
     mute.onclick = () => { mute.textContent = onMute() ? 'Sound: OFF' : 'Sound: ON'; };
-    const quit = el('button', 'alt', 'QUIT TO MENU');
+    const quit = el('button', 'alt', online ? 'LEAVE MATCH' : 'QUIT TO MENU');
     quit.onclick = onQuit;
-    p.append(el('h1', '', 'PAUSED'), resume, mute, quit);
+    p.append(el('h1', '', online ? 'MENU' : 'PAUSED'), ...(online ? [el('p', 'small', 'Online match keeps running')] : []), resume, mute, quit);
     resume.focus();
   }
   waiting(text: string, onCancel: () => void, code?: string): void {

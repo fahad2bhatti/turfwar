@@ -27,26 +27,29 @@ const persist = () => writeSave(save);
 const needsLogin = () => !save.playerName || save.playerName === 'You';
 const login = () => ui.showLogin(save, () => { persist(); menu(); });
 const menu = () => {
-  net?.close(); net = null; paused = false; audio.stopMusic();
+  net?.close(); net = null; paused = false; menuOpen = false; audio.stopMusic();
   if (needsLogin()) login(); else ui.showStart(save, play, persist, !!SERVER, login);
 };
 
+let menuOpen = false;
 function setPaused(p: boolean): void {
-  if (!(net instanceof LocalTransport) || phase === 'GAME_OVER') return; // online matches can't pause
-  paused = p;
-  if (p) ui.showPause(audio.muted, () => setPaused(false), () => { audio.setMuted(!audio.muted); save.muted = audio.muted; persist(); return audio.muted; }, menu);
+  if (!net || phase === 'GAME_OVER') return;
+  const online = !(net instanceof LocalTransport); // online sims run on the server, so only the overlay opens
+  paused = p && !online;
+  menuOpen = p;
+  if (p) ui.showPause(audio.muted, () => setPaused(false), () => { audio.setMuted(!audio.muted); save.muted = audio.muted; persist(); return audio.muted; }, menu, online);
   else ui.hidePanel();
 }
-ui.onPause = () => setPaused(!paused);
-addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p') setPaused(!paused); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+ui.onPause = () => setPaused(!menuOpen);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p') setPaused(!menuOpen); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && net instanceof LocalTransport) setPaused(true); });
 
 function play(name: string, mode: Mode, online?: string): void {
   persist();
   // phones: hide the browser bar; ignored where unsupported (iPhone Safari)
   if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.().catch(() => {});
   game.setMap(save.mapId);
-  phase = 'COUNTDOWN'; lastCount = 0; paused = false;
+  phase = 'COUNTDOWN'; lastCount = 0; paused = false; menuOpen = false;
   const handlers: Handlers = {
     onStart: (owner: Uint8Array, trail: Uint8Array, names: string[], skins: import('@turfwar/shared').SkinId[]) => { game.start(owner, trail, names, skins, net?.slot ?? 0); ui.beginMatch(names, net?.slot ?? 0); audio.startMusic(); },
     onTick: (u) => {
