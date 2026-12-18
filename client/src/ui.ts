@@ -86,52 +86,69 @@ export class UI {
 
   showStart(save: SaveData, onPlay: (name: string, mode: Mode, online?: 'quick' | 'create' | string) => void, onSave: () => void, hasServer = false, onProfile: () => void = () => {}): void {
     this.hud.style.display = 'none'; this.pauseBtn.style.display = 'none';
+    const back = () => this.showStart(save, onPlay, onSave, hasServer, onProfile);
     const p = this.panel();
-    const modeBtn = el('button', 'alt');
+    const profile = el('button', 'profile', `\uD83D\uDC64 ${save.playerName}  \u270E`);
+    profile.onclick = onProfile;
+    const play = el('button', 'big', hasServer ? '\uD83C\uDF0D PLAY ONLINE' : 'PLAY');
+    play.onclick = () => onPlay(save.playerName, save.mode, hasServer ? 'quick' : undefined);
+    const friends = el('button', 'alt', '\uD83D\uDC65 FRIENDS');
+    friends.onclick = () => this.showFriends(save, onPlay, back);
+    const bots = el('button', 'alt', '\uD83E\uDD16 BOTS');
+    bots.onclick = () => onPlay(save.playerName, save.mode);
+    const second = el('div', 'row duo');
+    if (hasServer) second.append(friends, bots);
+
+    const modeBtn = el('button', 'chip');
     const label = () => { modeBtn.textContent = save.mode === 'express' ? '\u26A1 Express' : '\u23F1 Classic'; };
     label();
     modeBtn.onclick = () => { save.mode = save.mode === 'express' ? 'classic' : 'express'; label(); onSave(); };
-    const mapBtn = el('button', 'alt');
+    const mapBtn = el('button', 'chip');
     const mapLabel = () => { mapBtn.textContent = `\uD83D\uDDFA ${MAPS.find((m) => m.id === save.mapId)?.name ?? MAPS[0].name}`; };
     mapLabel();
     mapBtn.onclick = () => { const i = MAPS.findIndex((m) => m.id === save.mapId); save.mapId = MAPS[(i + 1) % MAPS.length].id; mapLabel(); onSave(); };
-    const solo = el('button', hasServer ? 'alt wide' : 'big', hasServer ? '\uD83E\uDD16 PLAY vs BOTS' : 'PLAY');
-    solo.onclick = () => onPlay(save.playerName, save.mode);
-
-    const shop = el('div', 'strip');
-    for (const s of SKINS) {
-      const owned = save.ownedSkins.includes(s.id);
-      const b = el('button', save.equippedSkin === s.id ? '' : 'alt', save.equippedSkin === s.id ? `\u2713 ${s.name}` : owned ? s.name : `${s.name} \u2022 ${s.cost}\uD83E\uDE99`);
-      b.onclick = () => {
-        if (!owned) { if (save.coins < s.cost) return; save.coins -= s.cost; save.ownedSkins.push(s.id); }
-        save.equippedSkin = s.id; onSave(); this.showStart(save, onPlay, onSave, hasServer, onProfile);
-      };
-      shop.append(b);
-    }
-    const profile = el('button', 'profile', `\uD83D\uDC64 ${save.playerName}  \u270E`);
-    profile.onclick = onProfile;
+    const hats = el('button', 'chip', '\uD83C\uDFA9 Hats');
+    hats.onclick = () => this.showHats(save, onSave, back);
     const chips = el('div', 'row');
-    chips.append(modeBtn, mapBtn);
-    const stats = el('div', 'row stats');
-    for (const t of [`\uD83E\uDE99 ${save.coins}`, `Best ${save.bestPct.toFixed(1)}%`, `Wins ${save.totalWins}`]) stats.append(el('span', 'pill', t));
-    p.append(profile, logo(), stats, chips,
-      ...(hasServer ? this.onlineRow(save, onPlay) : []), solo, el('p', 'small', 'Hats'), shop,
-      el('p', 'small', 'Drag to steer \u2022 loop back home to capture \u2022 cut rival trails!'));
+    chips.append(modeBtn, mapBtn, hats);
+    p.append(profile, el('span', 'pill coins', `\uD83E\uDE99 ${save.coins}`), logo(), play, second, chips);
   }
 
-  private onlineRow(save: SaveData, onPlay: (n: string, m: Mode, online?: string) => void): HTMLElement[] {
-    const quick = el('button', 'big', '\uD83C\uDF0D PLAY ONLINE');
-    quick.onclick = () => onPlay(save.playerName, save.mode, 'quick');
-    const create = el('button', 'alt', '+ ROOM');
+  private showFriends(save: SaveData, onPlay: (n: string, m: Mode, online?: string) => void, back: () => void): void {
+    const p = this.panel();
+    const create = el('button', 'big', '+ CREATE ROOM');
     create.onclick = () => onPlay(save.playerName, save.mode, 'create');
     const code = el('input', 'code');
     code.maxLength = ROOM_CODE_LENGTH; code.placeholder = 'CODE'; code.autocapitalize = 'characters';
     const join = el('button', 'alt', 'JOIN');
     join.onclick = () => { const c = code.value.trim().toUpperCase(); if (c.length === ROOM_CODE_LENGTH) onPlay(save.playerName, save.mode, c); else code.focus(); };
     const row = el('div', 'row friends');
-    row.append(create, code, join);
-    return [quick, el('p', 'small', 'Play with friends'), row];
+    row.append(code, join);
+    const bk = el('button', 'alt', '\u2190 BACK');
+    bk.onclick = back;
+    p.append(el('h2', 'card-title', 'Play with friends'), el('p', 'small', 'Make a room and send the code. Friends only, no bots.'),
+      create, el('p', 'small', 'Got a code?'), row, bk);
   }
+
+  private showHats(save: SaveData, onSave: () => void, back: () => void): void {
+    const p = this.panel();
+    const grid = el('div', 'row hats');
+    for (const s of SKINS) {
+      const owned = save.ownedSkins.includes(s.id);
+      const b = el('button', save.equippedSkin === s.id ? '' : 'alt', save.equippedSkin === s.id ? `\u2713 ${s.name}` : owned ? s.name : `${s.name} \u2022 ${s.cost}\uD83E\uDE99`);
+      b.disabled = !owned && save.coins < s.cost;
+      b.onclick = () => {
+        if (!owned) { if (save.coins < s.cost) return; save.coins -= s.cost; save.ownedSkins.push(s.id); }
+        save.equippedSkin = s.id; onSave(); this.showHats(save, onSave, back);
+      };
+      grid.append(b);
+    }
+    const bk = el('button', 'alt', '\u2190 BACK');
+    bk.onclick = back;
+    p.append(el('h2', 'card-title', 'Hats'),
+      el('p', 'small', `\uD83E\uDE99 ${save.coins}  \u2022  Best ${save.bestPct.toFixed(1)}%  \u2022  Wins ${save.totalWins}`), grid, bk);
+  }
+
 
   beginMatch(names: string[], me = 0): void {
     this.clearPanel();
@@ -197,7 +214,7 @@ export class UI {
   }
   hidePanel(): void { this.clearPanel(); }
 
-  showOver(rankings: Ranking[], reason: string, coinsEarned: number, onAgain: () => void, onShare: () => void, me = 0): void {
+  showOver(rankings: Ranking[], reason: string, coinsEarned: number, onAgain: () => void, onMenu: () => void, onShare: () => void, me = 0, friends = false): void {
     this.hud.style.display = 'none'; this.pauseBtn.style.display = 'none';
     const p = this.panel();
     p.append(el('h1', '', rankings[0]?.slot === me ? 'YOU WIN!' : 'GAME OVER'), el('p', '', `Ended by ${reason}  \u2022  +${coinsEarned} coins`));
@@ -208,12 +225,14 @@ export class UI {
       row.append(dot, el('span', '', `${i + 1}. ${r.name} ${r.pct.toFixed(1)}%  KOs ${r.kos}`));
       p.append(row);
     });
-    const again = el('button', '', 'PLAY AGAIN');
+    const again = el('button', '', friends ? '\uD83D\uDD01 REMATCH' : 'PLAY AGAIN');
     again.onclick = onAgain;
     const share = el('button', 'alt', 'SHARE (WhatsApp)');
     share.onclick = onShare;
+    const home = el('button', 'alt', 'MENU');
+    home.onclick = onMenu;
     const board = el('div', 'shop');
-    p.append(again, share, board);
+    p.append(again, ...(friends ? [el('p', 'small', 'Friends who tap REMATCH play again in the same room')] : []), share, home, board);
     again.focus();
     void getLeaderboard().then((rows) => {
       if (rows.length) board.append(el('p', '', 'TOP SCORES: ' + rows.map((r) => `${r.name} ${r.pct}%`).join(' \u2022 ')));

@@ -34,8 +34,9 @@ const mode = (m: unknown): Mode => (m === 'classic' ? 'classic' : 'express');
 const pick = () => Array.from({ length: ROOM_CODE_LENGTH }, () => AB[Math.floor(Math.random() * AB.length)]).join('');
 const newCode = () => { let c; do c = pick(); while (rooms.has(c)); return c; };
 
-function make(m: Mode, priv: boolean): Room {
-  const code = newCode();
+const validCode = (c: unknown): c is string => typeof c === 'string' && c.length === ROOM_CODE_LENGTH && [...c].every((ch) => AB.includes(ch));
+
+function make(m: Mode, priv: boolean, code = newCode()): Room {
   const room: Room = new Room(code, m, priv,
     (to, name, data) => (to ? io.to(to) : io.to(code)).emit(name as 'tick:update', data as never),
     () => { rooms.delete(code); for (const [id, r] of where) if (r === room) where.delete(id); });
@@ -56,8 +57,11 @@ io.on('connection', (s) => {
     enter(s.id, room, p?.name, p?.skinId);
   });
   s.on('room:create', (p, ack) => {
-    const room = make(mode(p?.mode), true);
-    enter(s.id, room, p?.name, p?.skinId);
+    // rematch: friends ask for their old code again; the first one recreates it, the rest join it
+    // shortcut: a stranger's new room could grab the freed code in between (1 in ~10^6), reserve codes if it matters
+    const want = validCode(p?.roomCode) ? p.roomCode : undefined;
+    const room = (want && rooms.get(want)) || make(mode(p?.mode), true, want && !rooms.has(want) ? want : undefined);
+    if (!enter(s.id, room, p?.name, p?.skinId)) return ack?.({ ok: false, error: 'Room already started' });
     ack?.({ ok: true, roomCode: room.code });
   });
   s.on('room:join', (p, ack) => {

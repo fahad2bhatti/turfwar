@@ -44,8 +44,11 @@ ui.onPause = () => setPaused(!menuOpen);
 addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p') setPaused(!menuOpen); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && net instanceof LocalTransport) setPaused(true); });
 
+/** online: undefined = solo, 'quick', 'create', a room code to join, or 're:CODE' to rematch in that room */
 function play(name: string, mode: Mode, online?: string): void {
   persist();
+  const re = online?.startsWith('re:') ? online.slice(3) : undefined;
+  let code = re ?? (online === 'quick' || online === 'create' ? undefined : online);
   // phones: hide the browser bar; ignored where unsupported (iPhone Safari)
   if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.().catch(() => {});
   game.setMap(save.mapId);
@@ -86,17 +89,17 @@ function play(name: string, mode: Mode, online?: string): void {
         net?.close();
         net = null;
         audio.stopMusic();
-        setTimeout(() => ui.showOver(rankings, reason, earned, menu, () => {
+        const again = code ? () => play(save.playerName, save.mode, `re:${code}`) : () => play(save.playerName, save.mode, online);
+        setTimeout(() => ui.showOver(rankings, reason, earned, again, menu, () => {
           void shareCard(drawCard(rankings, reason), `I got ${me?.pct.toFixed(1)}% in TURF WAR: Coach 98! Qabza Karo!`);
-        }, me0), 600);
+        }, me0, !!code), 600);
       }
     },
   };
   if (online && SERVER) {
-    let code = online === 'quick' || online === 'create' ? undefined : online;
     ui.waiting('Connecting... (a sleeping server can take ~40s to wake)', menu, code);
     net = new SocketTransport(SERVER, handlers, name, save.equippedSkin, mode,
-      online === 'quick' ? { kind: 'quick' } : online === 'create' ? { kind: 'create' } : { kind: 'join', code: online },
+      online === 'quick' ? { kind: 'quick' } : online === 'create' || re ? { kind: 'create', code: re } : { kind: 'join', code: online },
       (t) => ui.waiting(t, menu, code), (why) => { menu(); setTimeout(() => ui.say(why), 50); },
       (c) => { code = c; ui.waiting('Waiting for friends...', menu, c); });
   } else net = new LocalTransport(handlers, name, save.equippedSkin, mode);
