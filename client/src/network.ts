@@ -79,7 +79,8 @@ export class SocketTransport implements Transport {
     s.on('room:snapshot', (snap) => {
       this.slot = snap.yourSlot;
       this.players = snap.players.map((p) => ({ name: p.name, ownedCount: 0, alive: true }));
-      h.onStart(snap.gridOwner, snap.gridTrail, snap.players.map((p) => p.name), snap.players.map((p) => p.skinId));
+      // socket.io delivers binary as ArrayBuffer in browsers (Buffer in Node): normalise
+      h.onStart(new Uint8Array(snap.gridOwner), new Uint8Array(snap.gridTrail), snap.players.map((p) => p.name), snap.players.map((p) => p.skinId));
     });
     s.on('tick:update', (u) => {
       u.players.forEach((t: PlayerTuple) => { const p = this.players[t[0]]; if (p) { p.ownedCount = t[5]; p.alive = (t[4] & 16) === 0; } });
