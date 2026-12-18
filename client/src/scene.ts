@@ -4,6 +4,7 @@ import {
 } from '@turfwar/shared';
 import { makeCharacter } from './character';
 import { Confetti } from './particles';
+import { Debris } from './debris';
 import { Stage } from './stage';
 
 const easeOutBack = (t: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2; };
@@ -32,6 +33,7 @@ export class GameScene {
   private chars: THREE.Mesh[] = [];
   private target: { x: number; z: number; yaw: number }[] = [];
   private confetti = new Confetti();
+  private debris = new Debris();
   private colors: THREE.Color[];
   private trailColors: THREE.Color[];
   private dummy = new THREE.Object3D();
@@ -91,7 +93,7 @@ export class GameScene {
     this.trails.frustumCulled = false;
     this.trails.count = 0;
     this.scene.add(this.trails);
-    this.scene.add(this.confetti.mesh);
+    this.scene.add(this.confetti.mesh, this.debris.mesh);
 
     addEventListener('resize', () => this.resize());
     this.resize();
@@ -208,6 +210,7 @@ export class GameScene {
     } else if (e.name === 'event:bonk') {
       const t = this.target[e.data.victimSlot];
       this.confetti.burst(t.x, t.z, '#ffffff', 16);
+      this.debris.burst(t.x, t.z, PLAYER_PALETTE[e.data.victimSlot].color);
       this.pops[e.data.victimSlot] = 0.9;
     }
   }
@@ -311,6 +314,7 @@ export class GameScene {
       this.camera.lookAt(this.focus.x, 0, this.focus.z);
       this.updateFx(dt);
       this.confetti.update(dt);
+      this.debris.update(dt);
       this.renderer.render(this.scene, this.camera);
     });
   }
