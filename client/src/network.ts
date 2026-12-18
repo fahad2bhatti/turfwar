@@ -53,7 +53,7 @@ export class LocalTransport implements Transport {
   }
 }
 
-type Join = { kind: 'quick' } | { kind: 'create' } | { kind: 'join'; code: string };
+type Join = { kind: 'quick' } | { kind: 'create'; code?: string } | { kind: 'join'; code: string };
 const EVENTS = ['event:bonk', 'event:shield_break', 'event:capture', 'event:milestone', 'event:ko', 'event:powerup', 'event:blackout', 'match:over'] as const;
 
 /** Online transport: the server owns the sim; we send our heading and render its ticks. */
@@ -72,7 +72,7 @@ export class SocketTransport implements Transport {
     s.on('disconnect', () => onFail('Disconnected'));
     s.on('connect', () => {
       if (join.kind === 'quick') s.emit('room:quickjoin', { name, skinId, mode });
-      else if (join.kind === 'create') s.emit('room:create', { name, skinId, mode }, (r) => (r.ok ? onCode(r.roomCode) : onFail(r.error)));
+      else if (join.kind === 'create') s.emit('room:create', { name, skinId, mode, roomCode: join.code }, (r) => (r.ok ? onCode(r.roomCode) : onFail(r.error)));
       else s.emit('room:join', { roomCode: join.code, name, skinId }, (r) => { if (!r.ok) onFail(r.error); });
     });
     s.on('room:player_notice', (e) => notice(e.text));

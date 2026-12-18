@@ -93,7 +93,7 @@ type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) 
 
 export interface ClientToServerEvents {
   'room:quickjoin': (p: { name: string; skinId: SkinId; mode: Mode; sessionToken?: string }) => void;
-  'room:create': (p: { name: string; skinId: SkinId; mode: Mode }, ack: Ack<{ roomCode: string }>) => void;
+  'room:create': (p: { name: string; skinId: SkinId; mode: Mode; roomCode?: string }, ack: Ack<{ roomCode: string }>) => void;
   'room:join': (p: { roomCode: string; name: string; skinId: SkinId; sessionToken?: string }, ack: Ack) => void;
   'player:input': (p: { angle: number; seq: number }) => void;
   'match:rematch': () => void;

@@ -50,3 +50,9 @@ button.big { font-size: 26px; padding: 14px 52px; border-radius: 20px; box-shado
 @keyframes spin { to { transform: rotate(360deg); } }
 .logo { width: min(240px, 56vw, 28vh); height: auto; border-radius: 28px; box-shadow: 0 8px 0 rgba(0,0,0,.25), 0 14px 30px rgba(0,0,0,.35); }
 .panel { justify-content: safe center; overflow-y: auto; }
+.coins { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 12px; }
+.duo button { min-width: 140px; }
+.chip { padding: 8px 14px; font-size: 14px; background: rgba(0,0,0,.35); color: #fff; box-shadow: none; }
+.hats { max-width: 420px; }
+.hats button { padding: 10px 14px; font-size: 14px; }
+.hats button:disabled { opacity: .5; }
