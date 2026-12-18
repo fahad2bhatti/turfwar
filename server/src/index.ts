@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
-import type { ClientToServerEvents, Mode, ServerToClientEvents } from '@turfwar/shared';
+import { ROOM_CODE_ALPHABET as AB, ROOM_CODE_LENGTH, type ClientToServerEvents, type Mode, type ServerToClientEvents } from '@turfwar/shared';
 import { openDb } from './db.ts';
 import { Room } from './room.ts';
 
@@ -31,7 +31,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, { cors: 
 const rooms = new Map<string, Room>();
 const where = new Map<string, Room>(); // socket id -> room
 const mode = (m: unknown): Mode => (m === 'classic' ? 'classic' : 'express');
-const newCode = () => { let c; do c = Math.random().toString(36).slice(2, 6).toUpperCase(); while (rooms.has(c)); return c; };
+const pick = () => Array.from({ length: ROOM_CODE_LENGTH }, () => AB[Math.floor(Math.random() * AB.length)]).join('');
+const newCode = () => { let c; do c = pick(); while (rooms.has(c)); return c; };
 
 function make(m: Mode, priv: boolean): Room {
   const code = newCode();

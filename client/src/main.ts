@@ -24,7 +24,12 @@ let paused = false;
 let lastCount = 0;
 
 const persist = () => writeSave(save);
-const menu = () => { net?.close(); net = null; paused = false; audio.stopMusic(); ui.showStart(save, play, persist, !!SERVER); };
+const needsLogin = () => !save.playerName || save.playerName === 'You';
+const login = () => ui.showLogin(save, () => { persist(); menu(); });
+const menu = () => {
+  net?.close(); net = null; paused = false; audio.stopMusic();
+  if (needsLogin()) login(); else ui.showStart(save, play, persist, !!SERVER, login);
+};
 
 function setPaused(p: boolean): void {
   if (!(net instanceof LocalTransport) || phase === 'GAME_OVER') return; // online matches can't pause
@@ -38,10 +43,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) setPa
 
 function play(name: string, mode: Mode, online?: string): void {
   persist();
+  // phones: hide the browser bar; ignored where unsupported (iPhone Safari)
+  if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.().catch(() => {});
   game.setMap(save.mapId);
   phase = 'COUNTDOWN'; lastCount = 0; paused = false;
   const handlers: Handlers = {
-    onStart: (owner: Uint8Array, trail: Uint8Array, names: string[], skins: import('@turfwar/shared').SkinId[]) => { game.start(owner, trail, names, skins, net?.slot ?? 0); ui.beginMatch(names); audio.startMusic(); },
+    onStart: (owner: Uint8Array, trail: Uint8Array, names: string[], skins: import('@turfwar/shared').SkinId[]) => { game.start(owner, trail, names, skins, net?.slot ?? 0); ui.beginMatch(names, net?.slot ?? 0); audio.startMusic(); },
     onTick: (u) => {
       game.applyTick(u);
       lastTimer = u.timer;
@@ -78,15 +85,17 @@ function play(name: string, mode: Mode, online?: string): void {
         audio.stopMusic();
         setTimeout(() => ui.showOver(rankings, reason, earned, menu, () => {
           void shareCard(drawCard(rankings, reason), `I got ${me?.pct.toFixed(1)}% in TURF WAR: Coach 98! Qabza Karo!`);
-        }), 600);
+        }, me0), 600);
       }
     },
   };
   if (online && SERVER) {
-    ui.waiting('Connecting...', menu);
+    let code = online === 'quick' || online === 'create' ? undefined : online;
+    ui.waiting('Connecting... (a sleeping server can take ~40s to wake)', menu, code);
     net = new SocketTransport(SERVER, handlers, name, save.equippedSkin, mode,
       online === 'quick' ? { kind: 'quick' } : online === 'create' ? { kind: 'create' } : { kind: 'join', code: online },
-      (t) => ui.waiting(t, menu), (why) => { menu(); setTimeout(() => ui.say(why), 50); });
+      (t) => ui.waiting(t, menu, code), (why) => { menu(); setTimeout(() => ui.say(why), 50); },
+      (c) => { code = c; ui.waiting('Waiting for friends...', menu, c); });
   } else net = new LocalTransport(handlers, name, save.equippedSkin, mode);
 }
 
@@ -94,9 +103,16 @@ game.setFrame((dt) => {
   if (!net || paused) return;
   net.sendInput(input.angle());
   net.update(dt);
-  ui.updateHud(lastTimer, phase, net.players);
+  ui.updateHud(lastTimer, phase, net.players, net.slot, game.awayFromHome());
 });
 game.run();
-if (new URLSearchParams(location.search).has('autoplay')) play(save.playerName, save.mode);
-else ui.showStart(save, play, persist, !!SERVER);
+if (SERVER) void fetch(`${SERVER}/healthz`).catch(() => {}); // wake a sleeping free-tier server early
+const q = new URLSearchParams(location.search);
+const invite = q.get('room')?.toUpperCase();
+if (q.has('autoplay')) play(save.playerName, save.mode);
+else if (invite && SERVER) {
+  history.replaceState(null, '', location.pathname); // don't rejoin on refresh
+  if (needsLogin()) ui.showLogin(save, () => { persist(); play(save.playerName, save.mode, invite); });
+  else play(save.playerName, save.mode, invite);
+} else menu();
 (window as unknown as { renderer: unknown }).renderer = game.renderer;

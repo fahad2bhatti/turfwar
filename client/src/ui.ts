@@ -1,6 +1,6 @@
 import { getLeaderboard } from './api';
 import {
-  CELL_COUNT, MAPS, MAX_NAME_LENGTH, PLAYER_PALETTE, SKINS, type Mode, type Ranking, type SaveData,
+  CELL_COUNT, MAPS, MAX_NAME_LENGTH, PLAYER_PALETTE, ROOM_CODE_LENGTH, SKINS, type Mode, type Ranking, type SaveData,
 } from '@turfwar/shared';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -17,6 +17,8 @@ export class UI {
   private toast = el('div', 'toast');
   private barEls: HTMLElement[] = [];
   private hud = el('div', 'hud');
+  private myPct = el('div', 'mypct');
+  private home = el('div', 'home', 'Head home!');
   private toastT = 0;
   onPause: () => void = () => {};
 
@@ -24,6 +26,7 @@ export class UI {
     const pause = el('button', 'alt pause', '\u23F8');
     pause.onclick = () => this.onPause();
     this.hud.append(this.timerEl, this.bars);
+    this.hud.append(this.myPct, this.home);
     this.root.append(this.hud, this.toast, pause);
     this.hud.style.display = 'none';
     pause.style.display = 'none';
@@ -34,22 +37,51 @@ export class UI {
   private clearPanel(): void { this.root.querySelectorAll('.panel').forEach((p) => p.remove()); }
   private panel(): HTMLElement { this.clearPanel(); const p = el('div', 'panel'); this.root.append(p); return p; }
 
-  showStart(save: SaveData, onPlay: (name: string, mode: Mode, online?: 'quick' | 'create' | string) => void, onSave: () => void, hasServer = false): void {
+  /** Guest login: pick a name (and a hat you own). Nothing leaves the phone. */
+  showLogin(save: SaveData, onDone: () => void): void {
     this.hud.style.display = 'none'; this.pauseBtn.style.display = 'none';
     const p = this.panel();
+    p.classList.add('login');
     const input = el('input');
-    input.maxLength = MAX_NAME_LENGTH; input.value = save.playerName; input.placeholder = 'Your name';
-    const commit = () => { save.playerName = input.value.trim().slice(0, MAX_NAME_LENGTH) || 'You'; };
+    input.maxLength = MAX_NAME_LENGTH; input.placeholder = 'Your name';
+    input.value = save.playerName === 'You' ? '' : save.playerName;
+    const dice = el('button', 'alt dice', '\uD83C\uDFB2');
+    dice.setAttribute('aria-label', 'Random name');
+    dice.onclick = () => { input.value = randomName(); };
+    const nameRow = el('div', 'row');
+    nameRow.append(input, dice);
+    const hats = el('div', 'strip');
+    for (const s of SKINS.filter((k) => save.ownedSkins.includes(k.id))) {
+      const b = el('button', save.equippedSkin === s.id ? '' : 'alt', s.name);
+      b.onclick = () => { save.equippedSkin = s.id; hats.querySelectorAll('button').forEach((x) => { x.className = x === b ? '' : 'alt'; }); };
+      hats.append(b);
+    }
+    const go = el('button', 'big', "LET'S GO");
+    const err = el('p', 'small', '');
+    go.onclick = () => {
+      const n = input.value.trim().slice(0, MAX_NAME_LENGTH);
+      if (n.length < 2) { err.textContent = 'Name must be at least 2 letters'; input.focus(); return; }
+      save.playerName = n; onDone();
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+    p.append(el('h1', '', 'TURF WAR'), el('p', 'tag', 'Coach 98 \u2022 Qabza Karo!'), el('div', 'card-title', 'Play as guest'),
+      nameRow, el('p', 'small', 'Hat'), hats, go, err, el('p', 'small', 'No password. Your name and coins stay on this phone.'));
+    input.focus();
+  }
+
+  showStart(save: SaveData, onPlay: (name: string, mode: Mode, online?: 'quick' | 'create' | string) => void, onSave: () => void, hasServer = false, onProfile: () => void = () => {}): void {
+    this.hud.style.display = 'none'; this.pauseBtn.style.display = 'none';
+    const p = this.panel();
     const modeBtn = el('button', 'alt');
-    const label = () => { modeBtn.textContent = save.mode === 'express' ? 'Express' : 'Classic'; };
+    const label = () => { modeBtn.textContent = save.mode === 'express' ? '\u26A1 Express' : '\u23F1 Classic'; };
     label();
     modeBtn.onclick = () => { save.mode = save.mode === 'express' ? 'classic' : 'express'; label(); onSave(); };
     const mapBtn = el('button', 'alt');
-    const mapLabel = () => { mapBtn.textContent = `${MAPS.find((m) => m.id === save.mapId)?.name ?? MAPS[0].name}`; };
+    const mapLabel = () => { mapBtn.textContent = `\uD83D\uDDFA ${MAPS.find((m) => m.id === save.mapId)?.name ?? MAPS[0].name}`; };
     mapLabel();
     mapBtn.onclick = () => { const i = MAPS.findIndex((m) => m.id === save.mapId); save.mapId = MAPS[(i + 1) % MAPS.length].id; mapLabel(); onSave(); };
-    const play = el('button', 'big', 'PLAY SOLO');
-    play.onclick = () => { commit(); onPlay(save.playerName, save.mode); };
+    const solo = el('button', hasServer ? 'alt wide' : 'big', hasServer ? '\uD83E\uDD16 PLAY vs BOTS' : 'PLAY');
+    solo.onclick = () => onPlay(save.playerName, save.mode);
 
     const shop = el('div', 'strip');
     for (const s of SKINS) {
@@ -57,54 +89,60 @@ export class UI {
       const b = el('button', save.equippedSkin === s.id ? '' : 'alt', save.equippedSkin === s.id ? `\u2713 ${s.name}` : owned ? s.name : `${s.name} \u2022 ${s.cost}\uD83E\uDE99`);
       b.onclick = () => {
         if (!owned) { if (save.coins < s.cost) return; save.coins -= s.cost; save.ownedSkins.push(s.id); }
-        save.equippedSkin = s.id; commit(); onSave(); this.showStart(save, onPlay, onSave, hasServer);
+        save.equippedSkin = s.id; onSave(); this.showStart(save, onPlay, onSave, hasServer, onProfile);
       };
       shop.append(b);
     }
+    const profile = el('button', 'profile', `\uD83D\uDC64 ${save.playerName}  \u270E`);
+    profile.onclick = onProfile;
     const chips = el('div', 'row');
     chips.append(modeBtn, mapBtn);
     const stats = el('div', 'row stats');
     for (const t of [`\uD83E\uDE99 ${save.coins}`, `Best ${save.bestPct.toFixed(1)}%`, `Wins ${save.totalWins}`]) stats.append(el('span', 'pill', t));
-    const sub = el('p', 'small', 'Hats');
-    p.append(el('h1', '', 'TURF WAR'), el('p', 'tag', 'Coach 98 \u2022 Qabza Karo!'), stats, input, chips, play,
-      ...(hasServer ? this.onlineRow(commit, save, onPlay) : []), sub, shop,
+    p.append(profile, el('h1', '', 'TURF WAR'), el('p', 'tag', 'Coach 98 \u2022 Qabza Karo!'), stats, chips,
+      ...(hasServer ? this.onlineRow(save, onPlay) : []), solo, el('p', 'small', 'Hats'), shop,
       el('p', 'small', 'Drag to steer \u2022 loop back home to capture \u2022 cut rival trails!'));
   }
 
-  private onlineRow(commit: () => void, save: SaveData, onPlay: (n: string, m: Mode, online?: string) => void): HTMLElement[] {
-    const quick = el('button', 'big', 'PLAY ONLINE');
-    quick.onclick = () => { commit(); onPlay(save.playerName, save.mode, 'quick'); };
-    const create = el('button', 'alt', 'CREATE ROOM');
-    create.onclick = () => { commit(); onPlay(save.playerName, save.mode, 'create'); };
-    const code = el('input');
-    code.maxLength = 4; code.placeholder = 'CODE';
+  private onlineRow(save: SaveData, onPlay: (n: string, m: Mode, online?: string) => void): HTMLElement[] {
+    const quick = el('button', 'big', '\uD83C\uDF0D PLAY ONLINE');
+    quick.onclick = () => onPlay(save.playerName, save.mode, 'quick');
+    const create = el('button', 'alt', '+ ROOM');
+    create.onclick = () => onPlay(save.playerName, save.mode, 'create');
+    const code = el('input', 'code');
+    code.maxLength = ROOM_CODE_LENGTH; code.placeholder = 'CODE'; code.autocapitalize = 'characters';
     const join = el('button', 'alt', 'JOIN');
-    join.onclick = () => { if (code.value.trim()) { commit(); onPlay(save.playerName, save.mode, code.value.trim().toUpperCase()); } };
-    const row = el('div', 'shop');
-    row.append(code, join);
-    return [quick, create, row];
+    join.onclick = () => { const c = code.value.trim().toUpperCase(); if (c.length === ROOM_CODE_LENGTH) onPlay(save.playerName, save.mode, c); else code.focus(); };
+    const row = el('div', 'row friends');
+    row.append(create, code, join);
+    return [quick, el('p', 'small', 'Play with friends'), row];
   }
 
-  beginMatch(names: string[]): void {
+  beginMatch(names: string[], me = 0): void {
     this.clearPanel();
     this.hud.style.display = 'flex'; this.pauseBtn.style.display = 'block';
     this.bars.replaceChildren();
     this.barEls = names.map((n, i) => {
-      const b = el('div', 'bar', n);
+      const b = el('div', i === me ? 'bar me' : 'bar', n);
       b.style.background = PLAYER_PALETTE[i].color;
       this.bars.append(b);
       return b;
     });
   }
 
-  updateHud(timer: number, phase: string, players: readonly { name: string; ownedCount: number; alive: boolean }[]): void {
+  updateHud(timer: number, phase: string, players: readonly { name: string; ownedCount: number; alive: boolean }[], me = 0, away = false): void {
     const t = Math.max(0, timer);
     this.timerEl.textContent = phase === 'COUNTDOWN' ? String(Math.ceil(t))
       : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${phase === 'OVERTIME' ? ' OT' : ''}`;
     players.forEach((p, i) => {
-      this.barEls[i].textContent = `${p.name} ${((p.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`;
-      this.barEls[i].style.opacity = p.alive ? '1' : '0.4';
+      const b = this.barEls[i];
+      b.textContent = `${p.name} ${((p.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`;
+      b.style.opacity = p.alive ? '1' : '0.4';
+      b.style.order = String(CELL_COUNT - p.ownedCount); // flex order = live ranking, no DOM moves
     });
+    const mine = players[me];
+    if (mine) this.myPct.textContent = `${((mine.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`;
+    this.home.style.visibility = away && phase !== 'COUNTDOWN' ? 'visible' : 'hidden';
   }
 
   say(text: string): void {
@@ -124,20 +162,31 @@ export class UI {
     p.append(el('h1', '', 'PAUSED'), resume, mute, quit);
     resume.focus();
   }
-  waiting(text: string, onCancel: () => void): void {
+  waiting(text: string, onCancel: () => void, code?: string): void {
     const p = this.panel();
     const cancel = el('button', 'alt', 'CANCEL');
     cancel.onclick = onCancel;
-    p.append(el('h1', '', 'ONLINE'), el('p', '', text), el('p', '', 'Match starts shortly; bots fill empty seats.'), cancel);
+    p.append(el('h1', '', 'ONLINE'), el('div', 'spinner'), el('p', '', text));
+    if (code) {
+      const link = `${location.origin}/?room=${code}`;
+      const invite = el('button', 'big', '\uD83D\uDCE8 INVITE FRIENDS');
+      invite.onclick = () => {
+        const msg = `Join my TURF WAR room ${code}! ${link}`;
+        if (navigator.share) void navigator.share({ text: msg }).catch(() => {});
+        else open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+      };
+      p.append(el('p', 'small', 'Room code'), el('div', 'roomcode', code), invite, el('p', 'small', 'Match starts in 20s, bots fill empty seats.'));
+    } else p.append(el('p', 'small', 'Match starts shortly, bots fill empty seats.'));
+    p.append(cancel);
   }
   hidePanel(): void { this.clearPanel(); }
 
-  showOver(rankings: Ranking[], reason: string, coinsEarned: number, onAgain: () => void, onShare: () => void): void {
+  showOver(rankings: Ranking[], reason: string, coinsEarned: number, onAgain: () => void, onShare: () => void, me = 0): void {
     this.hud.style.display = 'none'; this.pauseBtn.style.display = 'none';
     const p = this.panel();
-    p.append(el('h1', '', rankings[0]?.slot === 0 ? 'YOU WIN!' : 'GAME OVER'), el('p', '', `Ended by ${reason}  \u2022  +${coinsEarned} coins`));
+    p.append(el('h1', '', rankings[0]?.slot === me ? 'YOU WIN!' : 'GAME OVER'), el('p', '', `Ended by ${reason}  \u2022  +${coinsEarned} coins`));
     rankings.forEach((r, i) => {
-      const row = el('div', 'rank');
+      const row = el('div', r.slot === me ? 'rank me' : 'rank');
       const dot = el('i');
       dot.style.background = PLAYER_PALETTE[r.slot].color;
       row.append(dot, el('span', '', `${i + 1}. ${r.name} ${r.pct.toFixed(1)}%  KOs ${r.kos}`));
@@ -155,3 +204,7 @@ export class UI {
     });
   }
 }
+
+const A = ['Turbo', 'Chota', 'Pakka', 'Jhatpat', 'Toofani', 'Lucky', 'Desi', 'Chalak'];
+const B = ['Tiger', 'Shair', 'Baaz', 'Cheeta', 'Panda', 'Rocket', 'Babar', 'Bhalu'];
+const randomName = () => `${A[Math.floor(Math.random() * A.length)]}${B[Math.floor(Math.random() * B.length)]}`.slice(0, MAX_NAME_LENGTH);

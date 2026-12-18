@@ -63,12 +63,19 @@ export class GameScene {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color('#6BC8FF');
     this.scene.fog = new THREE.Fog('#6BC8FF', 45, 95);
     this.hemi = new THREE.HemisphereLight('#ffffff', '#6a8f4a', 1.6);
     this.sun = new THREE.DirectionalLight('#fff4d6', 1.6);
     this.sun.position.set(20, 40, 10);
-    this.scene.add(this.hemi, this.sun, this.torch, this.stage.group);
+    // shadow frustum is small and follows the camera focus (see run loop)
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(this.sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
+    this.sun.shadow.bias = -0.002;
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.torch, this.stage.group);
 
     this.colors = PLAYER_PALETTE.map((p) => new THREE.Color(p.color));
     this.trailColors = PLAYER_PALETTE.map((p) => new THREE.Color(p.trail));
@@ -76,6 +83,7 @@ export class GameScene {
     const tileGeo = new THREE.BoxGeometry(0.92, 0.5, 0.92).translate(0, -0.25, 0);
     this.tiles = new THREE.InstancedMesh(tileGeo, new THREE.MeshLambertMaterial(), CELL_COUNT);
     this.tiles.frustumCulled = false;
+    this.tiles.receiveShadow = true;
     for (let i = 0; i < CELL_COUNT; i++) {
       this.dummy.position.set((i % N) + 0.5, 0, Math.floor(i / N) + 0.5);
       this.dummy.updateMatrix();
@@ -91,6 +99,7 @@ export class GameScene {
       new THREE.BoxGeometry(0.7, 0.12, 0.7), new THREE.MeshLambertMaterial(), MAX_TRAIL,
     );
     this.trails.frustumCulled = false;
+    this.trails.receiveShadow = true;
     this.trails.count = 0;
     this.scene.add(this.trails);
     this.scene.add(this.confetti.mesh, this.debris.mesh);
@@ -120,6 +129,7 @@ export class GameScene {
     this.chars = names.map((_, i) => {
       const pal = PLAYER_PALETTE[i];
       const m = makeCharacter(pal.color, pal.dark, skins[i]);
+      m.castShadow = true;
       this.scene.add(m);
       return m;
     });
@@ -284,6 +294,15 @@ export class GameScene {
     this.stage.update(dt);
   }
 
+  /** True when the followed player stands outside their own turf (so they are laying a trail). */
+  awayFromHome(): boolean {
+    const t = this.target[this.followSlot];
+    if (!t || !this.chars[this.followSlot]?.visible) return false;
+    const cx = Math.floor(t.x), cz = Math.floor(t.z);
+    if (cx < 0 || cz < 0 || cx >= N || cz >= N) return false;
+    return this.owner[cz * N + cx] !== this.followSlot + 1;
+  }
+
   setFrame(fn: (dt: number) => void): void { this.onFrame = fn; }
 
   run(): void {
@@ -312,6 +331,8 @@ export class GameScene {
       }
       this.camera.position.set(this.focus.x, 22, this.focus.z + 15);
       this.camera.lookAt(this.focus.x, 0, this.focus.z);
+      this.sun.position.set(this.focus.x + 12, 30, this.focus.z + 8);
+      this.sun.target.position.set(this.focus.x, 0, this.focus.z);
       this.updateFx(dt);
       this.confetti.update(dt);
       this.debris.update(dt);
