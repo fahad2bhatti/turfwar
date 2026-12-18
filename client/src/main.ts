@@ -51,7 +51,7 @@ function play(name: string, mode: Mode, online?: string): void {
   game.setMap(save.mapId);
   phase = 'COUNTDOWN'; lastCount = 0; paused = false; menuOpen = false;
   const handlers: Handlers = {
-    onStart: (owner: Uint8Array, trail: Uint8Array, names: string[], skins: import('@turfwar/shared').SkinId[]) => { game.start(owner, trail, names, skins, net?.slot ?? 0); ui.beginMatch(names, net?.slot ?? 0); audio.startMusic(); },
+    onStart: (owner: Uint8Array, trail: Uint8Array, names: string[], skins: import('@turfwar/shared').SkinId[]) => { game.start(owner, trail, names, skins, net?.slot ?? 0, !!(online && SERVER) /* net is still null here in solo */); ui.beginMatch(names, net?.slot ?? 0); audio.startMusic(); },
     onTick: (u) => {
       game.applyTick(u);
       lastTimer = u.timer;
@@ -118,4 +118,4 @@ else if (invite && SERVER) {
   if (needsLogin()) ui.showLogin(save, () => { persist(); play(save.playerName, save.mode, invite); });
   else play(save.playerName, save.mode, invite);
 } else menu();
-(window as unknown as { renderer: unknown }).renderer = game.renderer;
+Object.assign(window, { renderer: game.renderer, game }); // console/devtools inspection
