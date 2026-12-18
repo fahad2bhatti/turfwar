@@ -11,6 +11,15 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 };
 
 const set = <T extends object, K extends keyof T>(o: T, k: K, v: T[K]) => { if (o[k] !== v) o[k] = v; };
+const legal = () => {
+  const p = el('p', 'small legal');
+  for (const [t, f] of [['Terms', 'terms'], ['Privacy', 'privacy']]) {
+    const a = el('a', '', t);
+    a.href = `https://fahad2bhatti.github.io/turfwar/${f}.html`; a.target = '_blank'; a.rel = 'noopener';
+    p.append(a, ' ');
+  }
+  return p;
+};
 const logo = () => {
   const img = el('img', 'logo');
   img.src = '/logo.webp'; img.alt = 'TURF WAR 98'; img.width = 640; img.height = 640;
@@ -80,7 +89,7 @@ export class UI {
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
     p.append(logo(), el('div', 'card-title', 'Play as guest'),
-      nameRow, el('p', 'small', 'Hat'), hats, go, err, el('p', 'small', 'No password. Your name and coins stay on this phone.'));
+      nameRow, el('p', 'small', 'Hat'), hats, go, err, el('p', 'small', 'No password. Your name and coins stay on this phone.'), legal());
     input.focus();
   }
 

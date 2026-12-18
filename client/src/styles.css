@@ -56,3 +56,4 @@ button.big { font-size: 26px; padding: 14px 52px; border-radius: 20px; box-shado
 .hats { max-width: 420px; }
 .hats button { padding: 10px 14px; font-size: 14px; }
 .hats button:disabled { opacity: .5; }
+.legal a { color: #fff; opacity: .8; margin: 0 6px; }
