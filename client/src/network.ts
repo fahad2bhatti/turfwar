@@ -65,14 +65,14 @@ export class SocketTransport implements Transport {
 
   constructor(
     url: string, private h: Handlers, name: string, skinId: SkinId, mode: Mode, join: Join,
-    private notice: (text: string) => void, onFail: (why: string) => void,
+    private notice: (text: string) => void, onFail: (why: string) => void, onCode: (code: string) => void = () => {},
   ) {
-    const s = (this.sock = io(url, { reconnection: false, timeout: 2500 }) as Socket<ServerToClientEvents, ClientToServerEvents>);
+    const s = (this.sock = io(url, { reconnection: false, timeout: 60000 }) as Socket<ServerToClientEvents, ClientToServerEvents>);
     s.on('connect_error', () => { s.close(); onFail('Server unreachable'); });
     s.on('disconnect', () => onFail('Disconnected'));
     s.on('connect', () => {
       if (join.kind === 'quick') s.emit('room:quickjoin', { name, skinId, mode });
-      else if (join.kind === 'create') s.emit('room:create', { name, skinId, mode }, (r) => (r.ok ? notice(`Room code: ${r.roomCode} - share it!`) : onFail(r.error)));
+      else if (join.kind === 'create') s.emit('room:create', { name, skinId, mode }, (r) => (r.ok ? onCode(r.roomCode) : onFail(r.error)));
       else s.emit('room:join', { roomCode: join.code, name, skinId }, (r) => { if (!r.ok) onFail(r.error); });
     });
     s.on('room:player_notice', (e) => notice(e.text));

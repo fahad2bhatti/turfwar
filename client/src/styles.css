@@ -34,3 +34,17 @@ button.big { font-size: 26px; padding: 14px 52px; border-radius: 20px; box-shado
 .bars { flex-direction: column; flex-wrap: nowrap; gap: 3px; align-items: flex-start; }
 .bar { padding: 2px 8px; font-size: 12px; border-radius: 8px; opacity: .95; }
 .timer { position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; transform: translateX(-50%); font-size: 34px; background: rgba(0,0,0,.35); border-radius: 999px; padding: 0 18px; }
+.bar.me { outline: 3px solid #fff; font-size: 14px; }
+.mypct { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translateX(-50%); font-size: clamp(44px, 14vw, 72px); font-weight: 900; color: #fff; -webkit-text-stroke: 3px rgba(0,0,0,.35); paint-order: stroke fill; }
+.home { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 30px); transform: translateX(-50%); visibility: hidden; background: #ff4f9a; color: #fff; padding: 6px 18px; border-radius: 999px; font-size: 18px; box-shadow: 0 4px 0 #b8306b; animation: pulse .6s ease-in-out infinite alternate; }
+@keyframes pulse { to { transform: translateX(-50%) scale(1.08); } }
+.rank.me { background: rgba(255,255,255,.2); border-radius: 10px; padding: 2px 10px; }
+.profile { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 12px; background: rgba(0,0,0,.35); color: #fff; box-shadow: none; padding: 8px 14px; font-size: 14px; }
+.card-title { font-weight: 900; font-size: 20px; }
+.login .strip { justify-content: center; }
+.dice { padding: 10px 14px; font-size: 22px; }
+.wide { min-width: 240px; font-size: 18px; }
+.friends input.code { width: 110px; padding: 12px 6px; text-transform: uppercase; letter-spacing: 3px; font-weight: 900; }
+.roomcode { font-size: 56px; font-weight: 900; letter-spacing: 10px; background: #fff; color: #222; border-radius: 16px; padding: 4px 18px 4px 28px; box-shadow: 0 6px 0 #bbb; }
+.spinner { width: 42px; height: 42px; border-radius: 50%; border: 5px solid rgba(255,255,255,.3); border-top-color: #FFD426; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

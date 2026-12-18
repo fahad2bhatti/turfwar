@@ -1,0 +1,19 @@
+# Render Blueprint: free socket.io + leaderboard server (no card needed).
+# Free instances sleep after 15 min idle; the client waits up to 60 s for them to wake.
+services:
+  - type: web
+    name: turfwar-server
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm run start:server
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: ALLOWED_ORIGINS
+        value: https://turfwar-six.vercel.app
+      # shortcut: SQLite on the free tier's ephemeral disk, leaderboard resets on redeploy; add a paid disk to keep it
+      - key: DB_PATH
+        value: /tmp/turfwar.db
