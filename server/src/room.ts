@@ -9,7 +9,11 @@ export const cleanName = (n: unknown) => (typeof n === 'string' ? n.trim().slice
 interface Member { id: string; name: string; skinId: SkinId; slot: number }
 export type Emit = (to: string | null, name: string, data: unknown) => void; // to = socket id, or null = whole room
 
-/** One online match: lobby -> authoritative 20 Hz sim with bots filling empty slots. */
+const PUBLIC_WAIT_MS = 8000;
+const PRIVATE_WAIT_MS = 10000; // after the latest friend joins
+
+/** One online match: lobby -> authoritative 20 Hz sim. Public rooms fill empty slots with bots;
+ *  private rooms are friends only and need at least 2 people. */
 export class Room {
   members: Member[] = [];
   sim: GameSimulation | null = null;
@@ -23,18 +27,29 @@ export class Room {
   join(id: string, name: unknown, skin: unknown): boolean {
     if (!this.open) return false;
     this.members.push({ id, name: cleanName(name), skinId: skinOk(skin) ? skin : 'dome', slot: this.members.length });
-    this.emit(null, 'room:player_notice', { text: `${this.members.length}/${MAX_PLAYERS} players in room ${this.isPrivate ? this.code : ''}` });
-    if (this.members.length === MAX_PLAYERS) this.start();
-    else if (!this.lobbyTimer) this.lobbyTimer = setTimeout(() => this.start(), this.isPrivate ? 20000 : 8000);
+    const n = this.members.length;
+    const text = !this.isPrivate ? `${n}/${MAX_PLAYERS} players, bots fill the rest`
+      : n < 2 ? 'Waiting for a friend to join...' : `${n}/${MAX_PLAYERS} friends in, starting in ${PRIVATE_WAIT_MS / 1000}s`;
+    this.emit(null, 'room:player_notice', { text });
+    if (n === MAX_PLAYERS) this.start();
+    else if (this.isPrivate) { if (n >= 2) this.armLobby(PRIVATE_WAIT_MS); } // each join restarts the countdown
+    else if (!this.lobbyTimer) this.armLobby(PUBLIC_WAIT_MS);
     return true;
   }
 
-  start(): void {
-    if (this.sim || !this.members.length) return;
+  private armLobby(ms: number): void {
     if (this.lobbyTimer) clearTimeout(this.lobbyTimer);
+    this.lobbyTimer = setTimeout(() => this.start(), ms);
+  }
+
+  start(): void {
+    if (this.sim || !this.members.length || (this.isPrivate && this.members.length < 2)) return;
+    if (this.lobbyTimer) clearTimeout(this.lobbyTimer);
+    this.lobbyTimer = null;
+    this.members.forEach((m, i) => { m.slot = i; }); // lobby leavers leave gaps; slots must be 0..n-1
     const bots = Object.keys(BOT_PERSONAS);
     const slots: SimSlot[] = this.members.map((m) => ({ name: m.name, skinId: m.skinId, isBot: false }));
-    while (slots.length < MAX_PLAYERS) slots.push({ name: bots[slots.length - this.members.length], skinId: 'dome', isBot: true });
+    while (!this.isPrivate && slots.length < MAX_PLAYERS) slots.push({ name: bots[slots.length - this.members.length], skinId: 'dome', isBot: true });
     const sim = (this.sim = new GameSimulation({ slots, mode: this.mode, seed: (Math.random() * 2 ** 32) >>> 0 }));
     for (const m of this.members) {
       const snap: RoomSnapshot = {
@@ -64,7 +79,10 @@ export class Room {
   leave(id: string): void {
     const m = this.members.find((x) => x.id === id);
     if (!m) return;
-    if (this.sim) { this.sim.makeBot(m.slot); m.id = ''; } else this.members = this.members.filter((x) => x !== m);
+    if (this.sim) { this.sim.makeBot(m.slot); m.id = ''; } else {
+      this.members = this.members.filter((x) => x !== m);
+      if (this.isPrivate && this.members.length < 2 && this.lobbyTimer) { clearTimeout(this.lobbyTimer); this.lobbyTimer = null; }
+    }
     if (!this.members.some((x) => x.id)) this.close();
   }
 

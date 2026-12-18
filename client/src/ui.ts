@@ -191,7 +191,7 @@ export class UI {
         if (navigator.share) void navigator.share({ text: msg }).catch(() => {});
         else open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
       };
-      p.append(el('p', 'small', 'Room code'), el('div', 'roomcode', code), invite, el('p', 'small', 'Match starts in 20s, bots fill empty seats.'));
+      p.append(el('p', 'small', 'Room code'), el('div', 'roomcode', code), invite, el('p', 'small', 'Friends only, no bots. Starts 10s after a friend joins.'));
     } else p.append(el('p', 'small', 'Match starts shortly, bots fill empty seats.'));
     p.append(cancel);
   }

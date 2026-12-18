@@ -8,6 +8,7 @@ import { Debris } from './debris';
 import { Stage } from './stage';
 
 const TICK_MS = TICK_DT * 1000;
+const HIST = 8; // ticks of history kept for interpolation
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 type Anim = { w: number; r: number; yaw: number; limbs: THREE.Object3D[] };
 const easeOutBack = (t: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2; };
@@ -34,9 +35,14 @@ export class GameScene {
   private trailSlot = new Map<number, number>();
   private freeTrail: number[] = [];
   private chars: THREE.Mesh[] = [];
-  // tick targets: we glide from where the mesh was (px,pz) to (x,z) over one tick, at constant speed
-  private target: { x: number; z: number; yaw: number; px: number; pz: number }[] = [];
-  private tickAt = 0;
+  private target: { x: number; z: number; yaw: number }[] = []; // latest tick, for events and the home check
+  // snapshot interpolation: render a little in the past, between two known ticks, so late or bunched
+  // packets never make characters stop-start (that stutter read as shaking)
+  private histT = new Float64Array(HIST).fill(-1);
+  private histP = new Float32Array(HIST * 6 * 3);
+  private head = 0;
+  private offset = NaN; // ms: local clock minus server tick clock
+  private delay = 1; // ticks rendered behind the newest one
   private confetti = new Confetti();
   private debris = new Debris();
   private colors: THREE.Color[];
@@ -127,8 +133,10 @@ export class GameScene {
   }
 
   /** Build characters and paint the starting board. */
-  start(owner: Uint8Array, trail: Uint8Array, names: string[], skins: string[], followSlot = 0): void {
+  start(owner: Uint8Array, trail: Uint8Array, names: string[], skins: string[], followSlot = 0, online = false): void {
     this.followSlot = followSlot;
+    this.delay = online ? 2 : 1; // online needs a bigger cushion for network jitter
+    this.histT.fill(-1); this.offset = NaN;
     this.names = names;
     for (const c of this.chars) {
       this.scene.remove(c); c.geometry.dispose();
@@ -142,7 +150,7 @@ export class GameScene {
       this.scene.add(m);
       return m;
     });
-    this.target = names.map(() => ({ x: 32, z: 32, yaw: 0, px: 32, pz: 32 }));
+    this.target = names.map(() => ({ x: 32, z: 32, yaw: 0 }));
     for (const g of [...this.stars, ...this.bubbles]) this.scene.remove(g);
     this.stars = names.map((_, i) => {
       const grp = new THREE.Group();
@@ -209,13 +217,18 @@ export class GameScene {
     for (const [i, v] of u.ownerDiffs) this.paintOwner(i, v, true);
     for (const [i, v] of u.trailDiffs) this.setTrail(i, v);
     if (u.ownerDiffs.length || u.trailDiffs.length) this.flushBoard();
-    this.tickAt = performance.now();
+    // track the fastest-arriving tick (lowest latency); drift up slowly, resync on big jumps
+    const sample = performance.now() - u.t * TICK_MS;
+    if (!(Math.abs(sample - this.offset) < 250)) this.offset = sample;
+    else if (sample < this.offset) this.offset = sample;
+    else this.offset += (sample - this.offset) * 0.02;
+    this.head = (this.head + 1) % HIST;
+    this.histT[this.head] = u.t;
     for (const [slot, x, z, yaw, flags] of u.players) {
-      const t = this.target[slot], c = this.chars[slot];
-      // respawns teleport; everything else glides from the current on-screen spot
-      const far = Math.abs(x - c.position.x) + Math.abs(z - c.position.z) > 3;
-      t.px = far ? x : c.position.x; t.pz = far ? z : c.position.z;
+      const t = this.target[slot];
       t.x = x; t.z = z; t.yaw = yaw;
+      const b = (this.head * 6 + slot) * 3;
+      this.histP[b] = x; this.histP[b + 1] = z; this.histP[b + 2] = yaw;
       this.chars[slot].visible = (flags & 16) === 0;
       this.flags[slot] = flags;
     }
@@ -325,15 +338,31 @@ export class GameScene {
       const dt = Math.min(Math.max(this.timer.getDelta(), 0), 0.1);
       this.onFrame(dt);
       const k = 1 - Math.exp(-18 * dt);
-      const a = Math.min(1, (performance.now() - this.tickAt) / TICK_MS);
+      // pick the two ticks around the render time: ai at/before it, bi just after (or the newest)
+      const rt = (performance.now() - this.offset) / TICK_MS - this.delay;
+      let ai = -1, bi = this.head;
+      for (let n = 0; n < HIST; n++) {
+        const j = (this.head - n + HIST) % HIST;
+        if (this.histT[j] < 0) break;
+        if (this.histT[j] <= rt) { ai = j; break; }
+        bi = j;
+      }
+      if (ai < 0) ai = bi; // buffer younger than the delay: hold the oldest tick
+      const span = this.histT[bi] - this.histT[ai];
+      const a = span > 0 ? Math.min(1, (rt - this.histT[ai]) / span) : 0;
       for (let i = 0; i < this.chars.length; i++) {
-        const c = this.chars[i], t = this.target[i], m = c.userData as Anim;
-        c.position.x = t.px + (t.x - t.px) * a;
-        c.position.z = t.pz + (t.z - t.pz) * a;
-        const run = Math.abs(t.x - t.px) + Math.abs(t.z - t.pz) > 0.01 ? 1 : 0;
+        const c = this.chars[i], m = c.userData as Anim;
+        if (this.histT[this.head] < 0) break;
+        const pa = (ai * 6 + i) * 3, pb = (bi * 6 + i) * 3, H = this.histP;
+        const dx = H[pb] - H[pa], dz = H[pb + 1] - H[pa + 1];
+        const snap = Math.abs(dx) + Math.abs(dz) > 3; // respawn teleport
+        c.position.x = snap ? H[pb] : H[pa] + dx * a;
+        c.position.z = snap ? H[pb + 1] : H[pa + 1] + dz * a;
+        const run = !snap && Math.abs(dx) + Math.abs(dz) > 0.01 ? 1 : 0;
+        const tyaw = H[pa + 2] + wrapPi(H[pb + 2] - H[pa + 2]) * a;
         m.w += dt * 16 * run;
         m.r += (run - m.r) * k;
-        m.yaw += wrapPi(t.yaw - m.yaw) * (1 - Math.exp(-14 * dt)); // turn smoothly the short way round
+        m.yaw += wrapPi(tyaw - m.yaw) * (1 - Math.exp(-14 * dt)); // turn smoothly the short way round
         c.position.y = Math.abs(Math.sin(m.w)) * 0.12 * m.r; // one hop per step
         c.rotation.z = -0.14 * m.r; // lean into the run
         c.rotation.y = -m.yaw; // mesh faces +x; yaw measured from +x toward +z
