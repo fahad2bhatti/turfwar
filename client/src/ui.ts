@@ -10,6 +10,13 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 };
 
+const set = <T extends object, K extends keyof T>(o: T, k: K, v: T[K]) => { if (o[k] !== v) o[k] = v; };
+const logo = () => {
+  const img = el('img', 'logo');
+  img.src = '/logo.webp'; img.alt = 'TURF WAR 98'; img.width = 640; img.height = 640;
+  return img;
+};
+
 export class UI {
   private root = document.getElementById('ui')!;
   private timerEl = el('div', 'timer');
@@ -72,7 +79,7 @@ export class UI {
       save.playerName = n; onDone();
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
-    p.append(el('h1', '', 'TURF WAR'), el('p', 'tag', 'Coach 98 \u2022 Qabza Karo!'), el('div', 'card-title', 'Play as guest'),
+    p.append(logo(), el('div', 'card-title', 'Play as guest'),
       nameRow, el('p', 'small', 'Hat'), hats, go, err, el('p', 'small', 'No password. Your name and coins stay on this phone.'));
     input.focus();
   }
@@ -107,7 +114,7 @@ export class UI {
     chips.append(modeBtn, mapBtn);
     const stats = el('div', 'row stats');
     for (const t of [`\uD83E\uDE99 ${save.coins}`, `Best ${save.bestPct.toFixed(1)}%`, `Wins ${save.totalWins}`]) stats.append(el('span', 'pill', t));
-    p.append(profile, el('h1', '', 'TURF WAR'), el('p', 'tag', 'Coach 98 \u2022 Qabza Karo!'), stats, chips,
+    p.append(profile, logo(), stats, chips,
       ...(hasServer ? this.onlineRow(save, onPlay) : []), solo, el('p', 'small', 'Hats'), shop,
       el('p', 'small', 'Drag to steer \u2022 loop back home to capture \u2022 cut rival trails!'));
   }
@@ -140,17 +147,18 @@ export class UI {
 
   updateHud(timer: number, phase: string, players: readonly { name: string; ownedCount: number; alive: boolean }[], me = 0, away = false): void {
     const t = Math.max(0, timer);
-    this.timerEl.textContent = phase === 'COUNTDOWN' ? String(Math.ceil(t))
-      : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${phase === 'OVERTIME' ? ' OT' : ''}`;
+    // called every frame: only touch the DOM when a value changes, so phones skip needless layout
+    set(this.timerEl, 'textContent', phase === 'COUNTDOWN' ? String(Math.ceil(t))
+      : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${phase === 'OVERTIME' ? ' OT' : ''}`);
     players.forEach((p, i) => {
       const b = this.barEls[i];
-      b.textContent = `${p.name} ${((p.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`;
-      b.style.opacity = p.alive ? '1' : '0.4';
-      b.style.order = String(CELL_COUNT - p.ownedCount); // flex order = live ranking, no DOM moves
+      set(b, 'textContent', `${p.name} ${((p.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`);
+      set(b.style, 'opacity', p.alive ? '1' : '0.4');
+      set(b.style, 'order', String(CELL_COUNT - p.ownedCount)); // flex order = live ranking, no DOM moves
     });
     const mine = players[me];
-    if (mine) this.myPct.textContent = `${((mine.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`;
-    this.home.style.visibility = away && phase !== 'COUNTDOWN' ? 'visible' : 'hidden';
+    if (mine) set(this.myPct, 'textContent', `${((mine.ownedCount / CELL_COUNT) * 100).toFixed(1)}%`);
+    set(this.home.style, 'visibility', away && phase !== 'COUNTDOWN' ? 'visible' : 'hidden');
   }
 
   say(text: string): void {
