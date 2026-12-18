@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import {
-  CELL_COUNT, GRID_SIZE as N, MAPS, PLAYER_PALETTE, type SimEvent, type TickUpdate,
+  CELL_COUNT, GRID_SIZE as N, MAPS, PLAYER_PALETTE, TICK_DT, type SimEvent, type TickUpdate,
 } from '@turfwar/shared';
 import { makeCharacter } from './character';
 import { Confetti } from './particles';
 import { Debris } from './debris';
 import { Stage } from './stage';
 
+const TICK_MS = TICK_DT * 1000;
+const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+type Anim = { w: number; r: number; yaw: number; limbs: THREE.Object3D[] };
 const easeOutBack = (t: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2; };
 const FLIP_S = 0.35;
 const DAY_BG = new THREE.Color('#6BC8FF'); // mutated by setMap
@@ -31,7 +34,9 @@ export class GameScene {
   private trailSlot = new Map<number, number>();
   private freeTrail: number[] = [];
   private chars: THREE.Mesh[] = [];
-  private target: { x: number; z: number; yaw: number }[] = [];
+  // tick targets: we glide from where the mesh was (px,pz) to (x,z) over one tick, at constant speed
+  private target: { x: number; z: number; yaw: number; px: number; pz: number }[] = [];
+  private tickAt = 0;
   private confetti = new Confetti();
   private debris = new Debris();
   private colors: THREE.Color[];
@@ -125,15 +130,19 @@ export class GameScene {
   start(owner: Uint8Array, trail: Uint8Array, names: string[], skins: string[], followSlot = 0): void {
     this.followSlot = followSlot;
     this.names = names;
-    for (const c of this.chars) { this.scene.remove(c); c.geometry.dispose(); }
+    for (const c of this.chars) {
+      this.scene.remove(c); c.geometry.dispose();
+      ((c.userData.limbs as THREE.Mesh[])[0]).geometry.dispose(); // per-player leg geometry; arms are shared
+    }
     this.chars = names.map((_, i) => {
       const pal = PLAYER_PALETTE[i];
       const m = makeCharacter(pal.color, pal.dark, skins[i]);
       m.castShadow = true;
+      Object.assign(m.userData, { w: 0, r: 0, yaw: 0 });
       this.scene.add(m);
       return m;
     });
-    this.target = names.map(() => ({ x: 32, z: 32, yaw: 0 }));
+    this.target = names.map(() => ({ x: 32, z: 32, yaw: 0, px: 32, pz: 32 }));
     for (const g of [...this.stars, ...this.bubbles]) this.scene.remove(g);
     this.stars = names.map((_, i) => {
       const grp = new THREE.Group();
@@ -200,8 +209,12 @@ export class GameScene {
     for (const [i, v] of u.ownerDiffs) this.paintOwner(i, v, true);
     for (const [i, v] of u.trailDiffs) this.setTrail(i, v);
     if (u.ownerDiffs.length || u.trailDiffs.length) this.flushBoard();
+    this.tickAt = performance.now();
     for (const [slot, x, z, yaw, flags] of u.players) {
-      const t = this.target[slot];
+      const t = this.target[slot], c = this.chars[slot];
+      // respawns teleport; everything else glides from the current on-screen spot
+      const far = Math.abs(x - c.position.x) + Math.abs(z - c.position.z) > 3;
+      t.px = far ? x : c.position.x; t.pz = far ? z : c.position.z;
       t.x = x; t.z = z; t.yaw = yaw;
       this.chars[slot].visible = (flags & 16) === 0;
       this.flags[slot] = flags;
@@ -312,17 +325,21 @@ export class GameScene {
       const dt = Math.min(Math.max(this.timer.getDelta(), 0), 0.1);
       this.onFrame(dt);
       const k = 1 - Math.exp(-18 * dt);
+      const a = Math.min(1, (performance.now() - this.tickAt) / TICK_MS);
       for (let i = 0; i < this.chars.length; i++) {
-        const c = this.chars[i], t = this.target[i];
-        c.position.x += (t.x - c.position.x) * k;
-        c.position.z += (t.z - c.position.z) * k;
-        const run = Math.hypot(t.x - c.position.x, t.z - c.position.z) > 0.02 ? 1 : 0;
-        const bob = this.chars[i].userData as { w?: number; r?: number };
-        bob.w = (bob.w ?? 0) + dt * 16 * run;
-        bob.r = (bob.r ?? 0) + (run - (bob.r ?? 0)) * k;
-        c.position.y = Math.abs(Math.sin(bob.w)) * 0.12 * bob.r;
-        c.rotation.z = -0.14 * bob.r; // lean into the run
-        c.rotation.y = -t.yaw; // mesh faces +x; yaw measured from +x toward +z
+        const c = this.chars[i], t = this.target[i], m = c.userData as Anim;
+        c.position.x = t.px + (t.x - t.px) * a;
+        c.position.z = t.pz + (t.z - t.pz) * a;
+        const run = Math.abs(t.x - t.px) + Math.abs(t.z - t.pz) > 0.01 ? 1 : 0;
+        m.w += dt * 16 * run;
+        m.r += (run - m.r) * k;
+        m.yaw += wrapPi(t.yaw - m.yaw) * (1 - Math.exp(-14 * dt)); // turn smoothly the short way round
+        c.position.y = Math.abs(Math.sin(m.w)) * 0.12 * m.r; // one hop per step
+        c.rotation.z = -0.14 * m.r; // lean into the run
+        c.rotation.y = -m.yaw; // mesh faces +x; yaw measured from +x toward +z
+        const s = Math.sin(m.w) * m.r; // legs swing opposite each other, arms opposite the legs
+        m.limbs[0].rotation.z = s * 0.8; m.limbs[1].rotation.z = -s * 0.8;
+        m.limbs[2].rotation.z = -s * 0.7; m.limbs[3].rotation.z = s * 0.7;
       }
       const f = this.chars[this.followSlot];
       if (f) {
